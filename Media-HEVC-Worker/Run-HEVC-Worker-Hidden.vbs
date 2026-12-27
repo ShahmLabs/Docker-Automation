@@ -1,0 +1,1 @@
+CreateObject("WScript.Shell").Run """C:\Program Files\PowerShell\7\pwsh.exe"" -NoProfile -ExecutionPolicy Bypass -File ""D:\Docker\Automation\Media-HEVC-Worker\Media-HEVC-Validation-Worker.ps1"" -Mode RunOnce", 0, True

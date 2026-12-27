@@ -1,0 +1,1 @@
+CreateObject("WScript.Shell").Run """C:\Program Files\PowerShell\7\pwsh.exe"" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ""D:\Docker\Automation\Media-HEVC-Worker\Invoke-Media-HEVC-Cleanup-When-Idle.ps1"" -Mode Apply -MaximumAgeDays 14 -MaxDeletes 2147483647 -AuthorizeTorrentDeletion", 0, True

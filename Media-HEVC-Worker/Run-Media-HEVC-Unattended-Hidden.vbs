@@ -1,0 +1,1 @@
+WScript.Quit(CreateObject("WScript.Shell").Run("""C:\Program Files\PowerShell\7\pwsh.exe"" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ""D:\Docker\Automation\Media-HEVC-Worker\Invoke-Media-HEVC-Unattended.ps1"" -Mode RunOnce -MaxCycles 0 -AuthorizeLibraryReplacement", 0, True))
