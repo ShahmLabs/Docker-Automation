@@ -36,8 +36,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 # Independent FFmpeg binary selection (managed by 02-FFmpeg-Local-Fixed.ps1)
-function ffmpeg { & 'C:\Users\LabUser\AppData\Local\Microsoft\WinGet\Links\ffmpeg.exe' @args }
-function ffprobe { & 'C:\Users\LabUser\AppData\Local\Microsoft\WinGet\Links\ffprobe.exe' @args }
+function ffmpeg { & "$env:LOCALAPPDATA\Microsoft\WinGet\Links\ffmpeg.exe" @args }
+function ffprobe { & "$env:LOCALAPPDATA\Microsoft\WinGet\Links\ffprobe.exe" @args }
 # END independent FFmpeg pinning
 Set-StrictMode -Version Latest
 $taskName = 'CompressUploads'
@@ -89,7 +89,7 @@ function DavUrl([string]$relative) {
     return $NextcloudUrl.TrimEnd('/') + '/remote.php/dav/files/' + [uri]::EscapeDataString($NextcloudUser) + '/' + ($segments -join '/')
 }
 function Probe([string]$path) {
-    $raw = & 'C:\Users\LabUser\AppData\Local\Microsoft\WinGet\Links\ffprobe.exe' -v error -show_format -show_streams -of json $path
+    $raw = & "$env:LOCALAPPDATA\Microsoft\WinGet\Links\ffprobe.exe" -v error -show_format -show_streams -of json $path
     CheckExit 'ffprobe'
     $data = $raw | ConvertFrom-Json
     if (-not $data -or -not $data.streams) { throw 'Invalid ffprobe data' }
@@ -155,13 +155,13 @@ function ProcessVideo([string]$full,[System.Collections.IDictionary]$state) {
         Log "Encoding $relative"
                 # FFMPEG_STDERR_DIAGNOSTICS_V1: preserve real FFmpeg failure details.
         $ffmpegErrorPath = Join-Path $logDir ("ffmpeg-failure-{0}.log" -f $guid)
-        & 'C:\Users\LabUser\AppData\Local\Microsoft\WinGet\Links\ffmpeg.exe' -hide_banner -loglevel error -nostdin -n -i $full -map '0:v:0' -map '0:a?' -map_metadata 0 -map_chapters 0 -c:v libx265 -preset medium -crf 27 -pix_fmt yuv420p -tag:v hvc1 -c:a copy -movflags +faststart $out 2> $ffmpegErrorPath
+        & "$env:LOCALAPPDATA\Microsoft\WinGet\Links\ffmpeg.exe" -hide_banner -loglevel error -nostdin -n -i $full -map '0:v:0' -map '0:a?' -map_metadata 0 -map_chapters 0 -c:v libx265 -preset medium -crf 27 -pix_fmt yuv420p -tag:v hvc1 -c:a copy -movflags +faststart $out 2> $ffmpegErrorPath
         $ffmpegExitCode = $LASTEXITCODE
         if ($ffmpegExitCode -ne 0) {
             $ffmpegDetails = if (Test-Path -LiteralPath $ffmpegErrorPath) { (Get-Content -LiteralPath $ffmpegErrorPath -Tail 30 -ErrorAction SilentlyContinue) -join ' | ' } else { 'stderr log was not created' }
             throw "FFmpeg encoding failed (exit $ffmpegExitCode): $ffmpegDetails [stderr: $ffmpegErrorPath]"
         }
-        & 'C:\Users\LabUser\AppData\Local\Microsoft\WinGet\Links\ffmpeg.exe' -v error -xerror -nostdin -i $out -f null NUL
+        & "$env:LOCALAPPDATA\Microsoft\WinGet\Links\ffmpeg.exe" -v error -xerror -nostdin -i $out -f null NUL
         CheckExit 'FFmpeg decoding'
         $outputInfo = Probe $out
         ValidateStreams $sourceInfo $outputInfo

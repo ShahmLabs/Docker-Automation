@@ -15,8 +15,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
-$ffmpeg = 'C:\Users\LabUser\AppData\Local\Microsoft\WinGet\Links\ffmpeg.exe'
-$ffprobe = 'C:\Users\LabUser\AppData\Local\Microsoft\WinGet\Links\ffprobe.exe'
+$ffmpeg = "$env:LOCALAPPDATA\Microsoft\WinGet\Links\ffmpeg.exe"
+$ffprobe = "$env:LOCALAPPDATA\Microsoft\WinGet\Links\ffprobe.exe"
 $stateFile = Join-Path $WorkDir 'ledger.json'
 $logFile = Join-Path $WorkDir 'events.log'
 $stageDir = Join-Path $WorkDir 'staging'

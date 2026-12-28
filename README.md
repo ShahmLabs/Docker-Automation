@@ -24,3 +24,5 @@ python -m maturin develop --release --locked -m WhisperSubs-Quality/alignment/Ca
 cd WhisperSubs-Quality
 python -m unittest test_alignment
 ~~~
+
+Run ./Media-HEVC-Worker/Stage.ps1 in PowerShell to assemble the Windows task payload in a new directory. The Windows workers use their installed paths when scheduled. These are the Docker automation deployment scripts. The separate [HEVC project](https://github.com/ShahmLabs/HEVC) owns the media queue and current processing tools. The upload workers resolve FFmpeg and FFprobe via the current user’s WinGet links.
