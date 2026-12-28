@@ -24,6 +24,27 @@ Recovery: Restore affected subtitles from the pre-edit backups
 Example: python CheckSpellingV6.py --help
 """
 import argparse, csv, datetime as dt, hashlib, json, os, pathlib, re, shutil, sys, tempfile
+from bisect import bisect_left, bisect_right
+
+try:
+    from whisper_alignment import aligned_count
+except ModuleNotFoundError as exc:
+    if exc.name != 'whisper_alignment':
+        raise
+    aligned_count = None
+
+
+def count_aligned(cues, references):
+    if not references:
+        return 0
+    source = [(cue['start'], cue['end']) for cue in cues]
+    target = [(cue['start'], cue['end']) for cue in references]
+    if aligned_count is not None:
+        return aligned_count(source, target)
+    # Positive durations let us subtract intervals already over from those started.
+    starts = sorted(start for start, _ in target)
+    ends = sorted(end for _, end in target)
+    return sum(bisect_left(starts, end) > bisect_right(ends, start) for start, end in source)
 
 SERIES='That Time I Got Reincarnated as a Slime'
 EN_SUFFIXES=('.en.WhisperSubs.translated.srt','.en.WhisperSubs.srt')
@@ -88,10 +109,7 @@ def report_for(path):
         try: ja_cues.extend(parse(side.read_text(encoding='utf-8-sig')))
         except Exception as e: ja_parse_errors.append({'file':str(side),'error':str(e)})
     # Pairing by overlapping timestamps is indicative ONLY, not evidence of translation correctness.
-    aligned=0
-    if ja_cues:
-        for cue in cues:
-            if any(max(cue['start'],j['start']) < min(cue['end'],j['end']) for j in ja_cues): aligned+=1
+    aligned = count_aligned(cues, ja_cues)
     warnings=[]
     if overlaps: warnings.append('overlapping_cues')
     if high_cps: warnings.append('high_reading_speed')
