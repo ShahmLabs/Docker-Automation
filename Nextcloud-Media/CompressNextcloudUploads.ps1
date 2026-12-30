@@ -48,7 +48,7 @@ $logDir = Join-Path $WorkDir 'logs'
 $backupDir = Join-Path $WorkDir 'original-backups'
 $stagingDir = Join-Path $WorkDir 'staging'
 $selfPath = Join-Path $InstallDir 'CompressNextcloudUploads.ps1'
-$launcher = Join-Path $InstallDir 'upload-watch-hidden.vbs'
+$launcher = Join-Path $InstallDir 'Nextcloud.UploadWatch.exe'
 $mutexName = 'Local\NextcloudUploadCompressionSingleInstance'
 $extensions = @('.mp4') # Other formats need container-aware handling
 
@@ -272,7 +272,7 @@ if ($Mode -eq 'Uninstall') {
 if ($Mode -eq 'Install') {
     if (-not $IsWindows) { throw 'Windows required' }
     foreach ($p in @($Root,$credentialPath)) { if (-not (Test-Path $p)) { throw "Missing: $p" } }
-    foreach ($exe in @('ffmpeg','ffprobe','pwsh','wscript.exe')) { if (-not (Get-Command $exe -ErrorAction SilentlyContinue)) { throw "Missing executable: $exe" } }
+    foreach ($exe in @('ffmpeg','ffprobe','pwsh')) { if (-not (Get-Command $exe -ErrorAction SilentlyContinue)) { throw "Missing executable: $exe" } }
     $cred = Import-Clixml -LiteralPath $credentialPath
     if ($cred -isnot [pscredential] -or $cred.UserName -ne $NextcloudUser) { throw 'Wrong Nextcloud credential or Windows user' }
     $old = Get-ScheduledTask -TaskName $oldTask -ErrorAction SilentlyContinue
@@ -280,15 +280,28 @@ if ($Mode -eq 'Install') {
     New-Item -ItemType Directory -Path $InstallDir,$WorkDir,$logDir,$backupDir,$stagingDir -Force | Out-Null
     $source = [IO.Path]::GetFullPath($PSCommandPath)
     if (-not [string]::Equals($source,[IO.Path]::GetFullPath($selfPath),[StringComparison]::OrdinalIgnoreCase)) { Copy-Item -LiteralPath $source -Destination $selfPath -Force }
-    $pwsh = (Get-Command pwsh).Source
-    $command = '"' + $pwsh + '" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $selfPath + '" -Mode Watch'
-    [IO.File]::WriteAllText($launcher, ('Set s=CreateObject("WScript.Shell")' + "`r`n" + 's.Run "' + $command.Replace('"','""') + '",0,True' + "`r`n"),[Text.UTF8Encoding]::new($false))
+    $hostSource = Join-Path $PSScriptRoot 'UploadWatch.cs'
+    $hostCopy = Join-Path $InstallDir 'UploadWatch.cs'
+    if ([IO.Path]::GetFullPath($hostSource) -ine [IO.Path]::GetFullPath($hostCopy)) {
+        Copy-Item -LiteralPath $hostSource -Destination $hostCopy -Force
+    }
+    $compiler = [Diagnostics.ProcessStartInfo]::new("$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe")
+    $compiler.UseShellExecute = $false
+    $compiler.CreateNoWindow = $true
+    foreach ($option in '/nologo','/target:winexe','/platform:x64','/optimize+',"/out:$launcher",$hostCopy) {
+        $compiler.ArgumentList.Add($option)
+    }
+    $build = [Diagnostics.Process]::Start($compiler)
+    try {
+        $build.WaitForExit()
+        if ($build.ExitCode) { throw 'Upload watcher compilation failed.' }
+    } finally { $build.Dispose() }
     $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-    $action = New-ScheduledTaskAction -Execute "$env:WINDIR\System32\wscript.exe" -Argument ('"' + $launcher + '"')
+    $action = New-ScheduledTaskAction -Execute $launcher -WorkingDirectory $InstallDir
     $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
     $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
     $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([timespan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-    Register-ScheduledTask -TaskPath '\HomeLab\Services\Nextcloud\' -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Description 'Event-driven Nextcloud uploads: CPU HEVC, verified conditional WebDAV replacement; no daily schedule' -Force | Out-Null
+    Register-ScheduledTask -TaskPath '\HomeLab\Services\Nextcloud\' -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Description 'Nextcloud upload scans with CPU HEVC and verified conditional WebDAV replacement' -Force | Out-Null
     Write-Host "Registered logon-triggered watcher: $taskName"
     Write-Host 'It runs while this Windows user is logged on. Originals and prior catalog are not modified by installation.'
     Write-Host "Start it now using: Start-ScheduledTask -TaskName '$taskName'"
