@@ -326,10 +326,12 @@ try {
         [void](ScanOnce $state $observed)
         return
     }
+    $watchHost = (Get-Process -Id $PID).Parent
+    if ($null -ne $watchHost -and $watchHost.ProcessName -ne 'Nextcloud.UploadWatch') { $watchHost = $null }
     Log 'Started Nextcloud upload watcher; recovery scan active.'
     # Five-minute polling replaces the event watcher. ScanOnce retains its
     # persistent state, stabilization checks, and existing retry safeguards.
-    while ($true) {
+    while ($null -eq $watchHost -or -not $watchHost.HasExited) {
         # Wait only between scans. A maintenance drain must still get its receipt.
         if (-not (Test-Path 'D:\Services\HEVC\State\MaintenanceDrain.request.json')) {
             $disk = Get-CimInstance Win32_PerfFormattedData_PerfDisk_PhysicalDisk -Filter "Name LIKE '% D:%'" -ErrorAction SilentlyContinue
@@ -374,7 +376,10 @@ try {
         $scanStarted.Stop()
         # Aim for starts five minutes apart; never run overlapping scans.
         $remainingMs = [math]::Max(0, ($ScanSeconds * 1000) - [int]$scanStarted.ElapsedMilliseconds)
-        if ($remainingMs -gt 0) { Start-Sleep -Milliseconds $remainingMs }
+        if ($remainingMs -gt 0) {
+            if ($null -eq $watchHost) { Start-Sleep -Milliseconds $remainingMs }
+            elseif ($watchHost.WaitForExit([int]$remainingMs)) { break }
+        }
     }
 } finally {
     if ($locked) { $mutex.ReleaseMutex() }
