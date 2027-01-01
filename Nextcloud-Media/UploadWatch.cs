@@ -20,7 +20,7 @@ static class UploadWatch
         string worker = Path.Combine(folder, "CompressNextcloudUploads.ps1");
         if (!File.Exists(worker)) return 2;
 
-        var start = new ProcessStartInfo(@"C:\Program Files\PowerShell\7\pwsh.exe") {
+        var start = new ProcessStartInfo(@"C:\Program Files\HomeLab\Workers\Nextcloud.Compression.exe") {
             UseShellExecute = false,
             CreateNoWindow = true,
             WorkingDirectory = folder,
