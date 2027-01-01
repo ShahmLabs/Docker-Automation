@@ -48,7 +48,6 @@ $ErrorActionPreference = 'Stop'
 $taskName = 'RecoverMetadata'
 $homeDir = 'D:\Docker\Automation\Sonarr-Stall-Recovery'
 $workerPath = Join-Path $homeDir 'RecoverSonarrMetadata.ps1'
-$launcherPath = Join-Path $homeDir 'Run-Sonarr-Recovery-Hidden.vbs'
 $statePath = Join-Path $homeDir 'state.json'
 $logPath = Join-Path $homeDir 'recovery.log'
 $apiBase = 'http://127.0.0.1:8989/api/v3'
@@ -108,6 +107,8 @@ if ($Uninstall) {
     return
 }
 if ($Install) {
+    $launcherPath = Join-Path $env:LOCALAPPDATA 'HomeLab\Workers\Sonarr.MetadataRecovery.Host.exe'
+    if (!(Test-Path -LiteralPath $launcherPath -PathType Leaf) -or !(Test-Path -LiteralPath ($launcherPath.Replace('.Host.exe','.exe')) -PathType Leaf)) { throw 'Build Sonarr.MetadataRecovery with System-Scripts TaskLaunchers/Workers before installation.' }
     if ($env:OS -ne 'Windows_NT') { throw 'Task installation requires Windows.' }
     if (-not (Get-Command pwsh.exe -ErrorAction SilentlyContinue)) { throw 'pwsh.exe not found.' }
     if (-not (Get-Command docker.exe -ErrorAction SilentlyContinue)) { throw 'docker.exe not found.' }
@@ -116,13 +117,8 @@ if ($Install) {
     $source = (Resolve-Path -LiteralPath $PSCommandPath).Path
     if ($source -ne $workerPath) { Copy-Item -LiteralPath $source -Destination $workerPath -Force }
     $mode = if ($EnableAutoMetadataRecovery) { '-Run -EnableAutoMetadataRecovery' } else { '-Run' }
-    $commandLine = '"{0}" -NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "{1}" {2}' -f (Get-Command pwsh.exe).Source, $workerPath, $mode
-    $vbs = @"
-Set shell = CreateObject("WScript.Shell")
-WScript.Quit shell.Run("$($commandLine.Replace('"', '""'))", 0, True)
-"@
-    Set-Content -LiteralPath $launcherPath -Value $vbs -Encoding ascii
-    $action = New-ScheduledTaskAction -Execute "$env:WINDIR\System32\wscript.exe" -Argument ('//B //Nologo "{0}"' -f $launcherPath)
+    $arguments = '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" {1}' -f $workerPath, $mode
+    $action = New-ScheduledTaskAction -Execute $launcherPath -Argument $arguments
     # The -Daily trigger has no writable Repetition property on some Windows builds.
     # Use the supported -Once parameter set with explicit repetition instead.
     $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) `
@@ -132,16 +128,16 @@ WScript.Quit shell.Run("$($commandLine.Replace('"', '""'))", 0, True)
     $principal = New-ScheduledTaskPrincipal -UserId ([System.Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Limited
     Register-ScheduledTask -TaskPath '\HomeLab\Media\Sonarr\' -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force | Out-Null
     $registered = Get-ScheduledTask -TaskPath '\HomeLab\Media\Sonarr\' -TaskName $taskName -ErrorAction Stop
-    if (@($registered.Actions).Count -ne 1 -or [string]$registered.Actions[0].Execute -notmatch '(?i)wscript\.exe$') { throw 'Registered task action is not the hidden wscript launcher.' }
+    if (@($registered.Actions).Count -ne 1 -or [string]$registered.Actions[0].Execute -ne $launcherPath) { throw 'Registered task action is not the named recovery launcher.' }
     if (@($registered.Triggers).Count -ne 1 -or [string]$registered.Triggers[0].Repetition.Interval -ne 'PT15M') { throw 'Registered task does not have a 15-minute repetition interval.' }
     Write-Host "INSTALLED: $taskName"
-    Write-Host 'Frequency: every 15 minutes; wscript.exe hidden launcher; pwsh -WindowStyle Hidden; current user must be logged in.'
+    Write-Host 'Frequency: every 15 minutes; named background launcher; current user must be logged in.'
     Write-Host "Mode: $(if ($EnableAutoMetadataRecovery) {'AUTO metadata-only recovery'} else {'READ-ONLY monitoring'})"
     Write-Host "Worker: $workerPath"
     Write-Host "State: $statePath"
     Write-Host "Log: $logPath"
     Write-Host 'Run once now with the command printed below:'
-    Write-Host ('pwsh -NoProfile -ExecutionPolicy Bypass -File "{0}" -Run {1}' -f $workerPath, $(if ($EnableAutoMetadataRecovery) { '-EnableAutoMetadataRecovery' } else { '' }))
+    Write-Host "$launcherPath $arguments"
     return
 }
 # No arguments is intentionally a read-only run.

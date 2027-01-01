@@ -36,7 +36,6 @@ $root = 'D:\Docker\Automation\Sonarr-Stall-Recovery'
 $workerTask = 'RecoverMetadata'
 $watchTask = 'MonitorRecovery'
 $watchPath = Join-Path $root 'MonitorSonarrRecovery.ps1'
-$vbsPath = Join-Path $root 'Run-Sonarr-Kuma-Watch-Hidden.vbs'
 $secretPath = Join-Path $root 'kuma-push.dpapi'
 $statePath = Join-Path $root 'state.json'
 $logPath = Join-Path $root 'recovery.log'
@@ -315,6 +314,8 @@ if ($Repair) {
     return
 }
 if ($Install) {
+    $launcherPath = Join-Path $env:LOCALAPPDATA 'HomeLab\Workers\Sonarr.RecoveryCheck.Host.exe'
+    if (!(Test-Path -LiteralPath $launcherPath -PathType Leaf) -or !(Test-Path -LiteralPath ($launcherPath.Replace('.Host.exe','.exe')) -PathType Leaf)) { throw 'Build Sonarr.RecoveryCheck with System-Scripts TaskLaunchers/Workers before installation.' }
     if ($env:OS -ne 'Windows_NT') { throw 'Windows is required.' }
     if (-not (Get-ScheduledTask -TaskPath '\HomeLab\Media\Sonarr\' -TaskName $workerTask -ErrorAction SilentlyContinue)) { throw 'Install the Sonarr recovery task first.' }
     $uri = $null
@@ -325,21 +326,15 @@ if ($Install) {
     Save-PushUrl $PushUrl
     $source = (Resolve-Path -LiteralPath $PSCommandPath).Path
     if ($source -ne $watchPath) { Copy-Item -LiteralPath $source -Destination $watchPath -Force }
-    $exe = (Get-Command pwsh.exe -ErrorAction Stop).Source
-    $cmd = '"{0}" -NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "{1}" -Check' -f $exe,$watchPath
-    $vbs = @"
-Set shell = CreateObject("WScript.Shell")
-WScript.Quit shell.Run("$($cmd.Replace('"','""'))", 0, True)
-"@
-    Set-Content -LiteralPath $vbsPath -Value $vbs -Encoding ascii
-    $action = New-ScheduledTaskAction -Execute "$env:WINDIR\System32\wscript.exe" -Argument ('//B //Nologo "{0}"' -f $vbsPath)
-    $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 5) -RepetitionDuration (New-TimeSpan -Days 3650)
+    $arguments = '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -Check' -f $watchPath
+    $action = New-ScheduledTaskAction -Execute $launcherPath -Argument $arguments
+    $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 2) -RepetitionDuration (New-TimeSpan -Days 3650)
     $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 2) -StartWhenAvailable
     $principal = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Limited
     Register-ScheduledTask -TaskPath '\HomeLab\Media\Sonarr\' -TaskName $watchTask -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force | Out-Null
     $verify = Get-ScheduledTask -TaskPath '\HomeLab\Media\Sonarr\' -TaskName $watchTask -ErrorAction Stop
-    if ($verify.Actions[0].Execute -notmatch '(?i)wscript\.exe$' -or $verify.Triggers[0].Repetition.Interval -ne 'PT5M') { throw 'Installed monitor task verification failed.' }
-    Log "INSTALLED: $watchTask; 5-minute hidden watch; Kuma URL protected via DPAPI"
+    if ($verify.Actions[0].Execute -ne $launcherPath -or $verify.Triggers[0].Repetition.Interval -ne 'PT2M') { throw 'Installed monitor task verification failed.' }
+    Log "INSTALLED: $watchTask; 2-minute hidden watch; Kuma URL protected via DPAPI"
     Log 'Running initial health check and push.'
     $health = Get-WorkerHealth
     Push-Kuma $(if ($health.up) {'up'} else {'down'}) $health.msg
